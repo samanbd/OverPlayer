@@ -77,6 +77,8 @@ fun OverPlayerApp(
     var addTarget by remember { mutableStateOf<AudioTrack?>(null) }
     var carMode by remember { mutableStateOf(store.getBoolean("car_mode", false) || bluetoothOutput) }
     var sleepMinutes by remember { mutableIntStateOf(0) }
+    var timeStyle by remember { mutableIntStateOf(store.getString("time_style", "0").toIntOrNull() ?: 0) }
+    var skipSeconds by remember { mutableIntStateOf(store.getString("skip_seconds", "10").toIntOrNull() ?: 10) }
 
     var eq31 by remember { mutableStateOf(List(31) { 0f }) }
     var eqPreset by remember { mutableStateOf("Flat") }
@@ -217,11 +219,17 @@ fun OverPlayerApp(
                                 onReset = { saveEq(List(31) { 0f }, "Flat"); bass = 0f; store.putString("eq_bass_$outputName", "0") },
                                 onBass = { bass = it; store.putString("eq_bass_$outputName", it.toInt().toString()) }
                             )
-                            3 -> ThemeScreen(themeId, viewGrid, { themeId = it; store.putString("theme_id", it) }, { g -> viewGrid = g; store.putString("view_mode", if (g) "grid" else "list") })
+                            3 -> ThemeScreen(
+                                themeId, viewGrid, timeStyle,
+                                { themeId = it; store.putString("theme_id", it) },
+                                { g -> viewGrid = g; store.putString("view_mode", if (g) "grid" else "list") },
+                                { st -> timeStyle = st; store.putString("time_style", st.toString()) }
+                            )
                             else -> SettingsScreen(
-                                carMode, bluetoothOutput, outputName, sleepMinutes,
+                                carMode, bluetoothOutput, outputName, sleepMinutes, skipSeconds,
                                 onCarMode = { carMode = it; store.putBoolean("car_mode", it) },
-                                onSleep = { m -> sleepMinutes = m; if (m == 0) PlaybackService.cancelSleepTimer() else PlaybackService.startSleepTimer(m) }
+                                onSleep = { m -> sleepMinutes = m; if (m == 0) PlaybackService.cancelSleepTimer() else PlaybackService.startSleepTimer(m) },
+                                onSkipSeconds = { sec -> skipSeconds = sec; store.putString("skip_seconds", sec.toString()) }
                             )
                         }
                     }
@@ -243,10 +251,10 @@ fun OverPlayerApp(
                     FloatingNav(selectedTab, onTab)
                 }
 
-                if (playerVisible && hasItem) {
-                    val queueCount = controller?.mediaItemCount ?: 0
-                    val queue = remember(queueCount, currentId) {
-                        (0 until queueCount).mapNotNull { i ->
+                run {
+                    val queue: () -> List<QueueEntry> = {
+                        val count = controller?.mediaItemCount ?: 0
+                        (0 until count).mapNotNull { i ->
                             controller?.getMediaItemAt(i)?.let { item ->
                                 QueueEntry(item.mediaMetadata.title?.toString() ?: "Unknown track", item.mediaMetadata.artist?.toString() ?: "Unknown artist", item.mediaId.toLongOrNull()?.let { byId[it] })
                             }
@@ -257,8 +265,8 @@ fun OverPlayerApp(
                             .draggable(dragState, Orientation.Vertical, onDragStopped = onStop),
                         title = title, artist = artist, track = currentTrack, playing = isPlaying,
                         favorite = currentId != null && favorites.contains(currentId),
-                        position = position, duration = duration, shuffle = shuffle, repeatMode = repeatMode, sleepMinutes = sleepMinutes,
-                        queue = queue, queueIndex = controller?.currentMediaItemIndex ?: 0,
+                        position = if (playerVisible) position else 0L, duration = if (playerVisible) duration else 0L, shuffle = shuffle, repeatMode = repeatMode, sleepMinutes = sleepMinutes,
+                        queue = queue, queueIndex = controller?.currentMediaItemIndex ?: 0, visible = playerVisible,
                         lyrics = { OverLyricsScreen(currentId, title, artist, currentTrack?.album, duration, position, lyricsRepository, store, compact = true) },
                         onCollapse = { scope.launch { expand.animateTo(0f, sheetSpring) } },
                         onPlay = { controller?.let { if (it.isPlaying) it.pause() else it.play() } },
@@ -279,7 +287,17 @@ fun OverPlayerApp(
                         onSleep = { m -> sleepMinutes = m; if (m == 0) PlaybackService.cancelSleepTimer() else PlaybackService.startSleepTimer(m) },
                         onQueueSelect = { i -> controller?.seekToDefaultPosition(i); controller?.play() },
                         onOpenEq = { onTab(2); scope.launch { expand.animateTo(0f, sheetSpring) } },
-                        onOpenTheme = { onTab(3); scope.launch { expand.animateTo(0f, sheetSpring) } }
+                        onOpenTheme = { onTab(3); scope.launch { expand.animateTo(0f, sheetSpring) } },
+                        timeStyle = timeStyle,
+                        onTimeStyle = { st -> timeStyle = st; store.putString("time_style", st.toString()) },
+                        skipSeconds = skipSeconds,
+                        onSkip = { delta ->
+                            controller?.let { c ->
+                                val dur = c.duration
+                                val target = (c.currentPosition + delta).coerceAtLeast(0L)
+                                c.seekTo(if (dur > 0) target.coerceAtMost(dur - 1) else target)
+                            }
+                        }
                     )
                 }
             }

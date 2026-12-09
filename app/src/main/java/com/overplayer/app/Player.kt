@@ -10,6 +10,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -84,10 +86,11 @@ fun MiniPlayer(
 fun FullPlayer(
     modifier: Modifier, title: String, artist: String, track: AudioTrack?, playing: Boolean, favorite: Boolean,
     position: Long, duration: Long, shuffle: Boolean, repeatMode: Int, sleepMinutes: Int,
-    queue: List<QueueEntry>, queueIndex: Int, lyrics: @Composable () -> Unit,
+    queue: () -> List<QueueEntry>, queueIndex: Int, visible: Boolean, lyrics: @Composable () -> Unit,
     onCollapse: () -> Unit, onPlay: () -> Unit, onNext: () -> Unit, onPrev: () -> Unit, onSeek: (Long) -> Unit,
     onFavorite: () -> Unit, onShuffle: () -> Unit, onRepeat: () -> Unit, onSleep: (Int) -> Unit,
-    onQueueSelect: (Int) -> Unit, onOpenEq: () -> Unit, onOpenTheme: () -> Unit
+    onQueueSelect: (Int) -> Unit, onOpenEq: () -> Unit, onOpenTheme: () -> Unit,
+    timeStyle: Int, onTimeStyle: (Int) -> Unit, skipSeconds: Int, onSkip: (Long) -> Unit
 ) {
     val theme = LocalOpTheme.current
     val scope = rememberCoroutineScope()
@@ -99,6 +102,7 @@ fun FullPlayer(
     val avg by animateColorAsState(rawAvg, tween(700), label = "avg")
     var sleepDialog by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf<Float?>(null) }
+    val live = playing && visible
 
     Box(modifier.background(theme.bg)) {
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to avg.copy(alpha = .60f), .55f to theme.glow.copy(alpha = .35f), 1f to theme.bg)))
@@ -106,7 +110,7 @@ fun FullPlayer(
             CoverArt(track, title, Modifier.fillMaxWidth().fillMaxHeight(.62f).align(Alignment.TopCenter), 0.dp, active = playing, showEq = false)
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .30f), .35f to Color.Transparent, .62f to theme.bg.copy(alpha = .85f), .78f to theme.bg, 1f to theme.bg)))
         }
-        if (theme.style == PlayerStyle.GLASS) {
+        if (theme.style == PlayerStyle.GLASS && visible) {
             val tr = rememberInfiniteTransition(label = "blobs")
             val dx by tr.animateFloat(-60f, 60f, infiniteRepeatable(tween(7000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "dx")
             Canvas(Modifier.fillMaxSize()) {
@@ -130,18 +134,27 @@ fun FullPlayer(
                 }
                 IconButton(onClick = onOpenTheme) { Icon(Icons.Default.Palette, "Theme", tint = Color.White) }
             }
-            HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), beyondViewportPageCount = 1) { page ->
+            HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
                 when (page) {
-                    0 -> when (theme.style) {
-                        PlayerStyle.VINYL -> VinylDeck(track, title, playing)
-                        PlayerStyle.WAVE -> WaveCover(track, title, playing, seed.hashCode())
-                        PlayerStyle.GLASS -> GlassCover(track, title, playing, seed.hashCode())
-                        PlayerStyle.FULLBLEED -> Box(Modifier.fillMaxSize()) {
-                            MiniEq(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(56.dp), theme.accent, theme.accent2, playing, seed.hashCode(), 40)
+                    0 -> Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                        SkipButton(false, skipSeconds) { onSkip(-skipSeconds * 1000L) }
+                        Box(Modifier.weight(1f).fillMaxHeight()) {
+                            when (theme.style) {
+                                PlayerStyle.VINYL -> VinylDeck(track, title, live)
+                                PlayerStyle.WAVE -> WaveCover(track, title, live, seed.hashCode())
+                                PlayerStyle.GLASS -> GlassCover(track, title, live, seed.hashCode())
+                                PlayerStyle.FULLBLEED -> Box(Modifier.fillMaxSize()) {
+                                    MiniEq(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(56.dp), theme.accent, theme.accent2, live, seed.hashCode(), 40)
+                                }
+                            }
                         }
+                        SkipButton(true, skipSeconds) { onSkip(skipSeconds * 1000L) }
                     }
                     1 -> lyrics()
-                    else -> QueuePage(queue, queueIndex, playing, onQueueSelect)
+                    else -> {
+                        val items = remember(queueIndex) { queue() }
+                        QueuePage(items, queueIndex, live, onQueueSelect)
+                    }
                 }
             }
             val centered = theme.style == PlayerStyle.FULLBLEED
@@ -159,10 +172,7 @@ fun FullPlayer(
                 valueRange = 0f..total,
                 colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = theme.accent, inactiveTrackColor = Color.White.copy(alpha = .2f))
             )
-            Row(Modifier.fillMaxWidth().offset(y = (-8).dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(formatTime((dragging ?: position.toFloat()).toLong()), color = theme.muted, fontSize = 12.sp)
-                Text(formatTime(duration), color = theme.muted, fontSize = 12.sp)
-            }
+            TimeDisplay(timeStyle, (dragging ?: position.toFloat()).toLong(), duration) { onTimeStyle((timeStyle + 1) % TimeStyleNames.size) }
             Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onShuffle) { Icon(Icons.Default.Shuffle, "Shuffle", tint = if (shuffle) theme.accent else theme.muted) }
                 IconButton(onClick = onPrev) { Icon(Icons.Default.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(36.dp)) }
@@ -308,5 +318,66 @@ private fun QueuePage(queue: List<QueueEntry>, index: Int, playing: Boolean, onS
                 }
             }
         }
+    }
+}
+
+val TimeStyleNames = listOf("Classic", "Remaining", "Big clock", "Percent", "Glow")
+
+/** Tap to cycle through different ways of showing the song time. */
+@Composable
+private fun TimeDisplay(style: Int, position: Long, duration: Long, onClick: () -> Unit) {
+    val theme = LocalOpTheme.current
+    Box(Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        AnimatedContent(
+            targetState = style,
+            transitionSpec = { (fadeIn(tween(240)) + slideInVertically(tween(240)) { it / 3 }) togetherWith (fadeOut(tween(120)) + slideOutVertically(tween(120)) { -it / 3 }) },
+            label = "timestyle"
+        ) { st ->
+            val left = (duration - position).coerceAtLeast(0L)
+            val percent = if (duration > 0) (position * 100 / duration).toInt().coerceIn(0, 100) else 0
+            when (st) {
+                0 -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(formatTime(position), color = theme.muted, fontSize = 13.sp)
+                    Text(formatTime(duration), color = theme.muted, fontSize = 13.sp)
+                }
+                1 -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(formatTime(position), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("-" + formatTime(left), color = theme.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+                2 -> Row(verticalAlignment = Alignment.Bottom) {
+                    Text(formatTime(position), color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("  /  " + formatTime(duration), color = theme.muted, fontSize = 16.sp, modifier = Modifier.padding(bottom = 4.dp))
+                }
+                3 -> Row(verticalAlignment = Alignment.Bottom) {
+                    Text("$percent%", color = theme.accent, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("  of " + formatTime(duration), color = theme.muted, fontSize = 14.sp, modifier = Modifier.padding(bottom = 4.dp))
+                }
+                else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        formatTime(position), color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Black,
+                        style = androidx.compose.ui.text.TextStyle(shadow = Shadow(theme.accent, blurRadius = 26f))
+                    )
+                    Text("-" + formatTime(left) + " left", color = theme.muted, fontSize = 11.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SkipButton(forward: Boolean, seconds: Int, onClick: () -> Unit) {
+    var spins by remember { mutableIntStateOf(0) }
+    val rot by animateFloatAsState(spins * (if (forward) 360f else -360f), spring(dampingRatio = 0.6f, stiffness = 180f), label = "skiprot")
+    Box(
+        Modifier.padding(horizontal = 2.dp).size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = .10f))
+            .border(1.dp, Color.White.copy(alpha = .12f), CircleShape).pressScale { spins++; onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            if (forward) Icons.Default.Refresh else Icons.Default.Replay,
+            if (forward) "Forward $seconds seconds" else "Back $seconds seconds", tint = Color.White,
+            modifier = Modifier.size(38.dp).graphicsLayer { rotationZ = rot }
+        )
+        Text("$seconds", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
     }
 }

@@ -53,6 +53,8 @@ data class CoverData(val image: ImageBitmap?, val avg: Color)
 object ArtLoader {
     private val cache = LruCache<Long, CoverData>(48)
 
+    fun peek(id: Long): CoverData? = cache.get(id)
+
     suspend fun load(context: Context, track: AudioTrack): CoverData {
         cache.get(track.id)?.let { return it }
         val data = withContext(Dispatchers.IO) { decode(context, track) }
@@ -92,8 +94,8 @@ object ArtLoader {
 @Composable
 fun rememberCover(track: AudioTrack?): State<CoverData?> {
     val context = LocalContext.current
-    return produceState<CoverData?>(null, track?.id) {
-        value = if (track == null) null else ArtLoader.load(context.applicationContext, track)
+    return produceState<CoverData?>(track?.let { ArtLoader.peek(it.id) }, track?.id) {
+        value = if (track == null) null else ArtLoader.peek(track.id) ?: ArtLoader.load(context.applicationContext, track)
     }
 }
 

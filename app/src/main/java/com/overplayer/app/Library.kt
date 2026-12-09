@@ -52,7 +52,7 @@ class LibCtx(
     val onAddToPlaylist: (AudioTrack) -> Unit
 )
 
-val LibrarySections = listOf("All Songs", "Recent", "Favorites", "Playlists", "Folders", "History")
+val LibrarySections = listOf("All Songs", "Recently Added", "Favorites", "Playlists", "Folders", "History")
 
 @Composable
 fun HomeScreen(
@@ -118,7 +118,7 @@ fun HomeScreen(
         ) { sec ->
             when (sec) {
                 0 -> TrackCollection(filtered.sortedBy { it.title.lowercase() }, ctx, "No songs found", "Try another search or rescan your library.")
-                1 -> TrackCollection(filtered.sortedByDescending { it.dateAdded }.take(80), ctx, "Nothing new yet", "Recently added songs show up here.")
+                1 -> DatedCollection(filtered, ctx)
                 2 -> TrackCollection(filtered.filter { ctx.favorites.contains(it.id) }, ctx, "No favorites yet", "Tap the heart on any song to keep it here.")
                 3 -> PlaylistsSection(playlists, byId, ctx, activePlaylist, onOpenPlaylist, onCreatePlaylist, onDeletePlaylist, onMoveInPlaylist, onRemoveFromPlaylist, ctx.favorites.size)
                 4 -> FoldersSection(filtered, ctx, activeFolder, onOpenFolder)
@@ -380,6 +380,71 @@ private fun HistorySection(recent: List<AudioTrack>, top: List<AudioTrack>, ctx:
         if (recent.isNotEmpty()) {
             item { SectionTitle("Recently played") }
             itemsIndexed(recent, key = { _, t -> "r${t.id}" }) { i, t -> TrackRow(Modifier.animateItem(), i, t, ctx) { ctx.onPlay(recent, i) } }
+        }
+    }
+}
+
+private fun dateLabel(epochSec: Long): String {
+    if (epochSec <= 0L) return "Unknown date"
+    val zone = java.time.ZoneId.systemDefault()
+    val date = java.time.Instant.ofEpochSecond(epochSec).atZone(zone).toLocalDate()
+    val days = java.time.temporal.ChronoUnit.DAYS.between(date, java.time.LocalDate.now(zone))
+    return when {
+        days <= 0L -> "Today"
+        days == 1L -> "Yesterday"
+        days < 7L -> date.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH)
+        else -> date.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH))
+    }
+}
+
+@Composable
+private fun DateHeader(label: String, count: Int) {
+    val theme = LocalOpTheme.current
+    Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(theme.accent))
+        Spacer(Modifier.width(10.dp))
+        Text(label, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+        Spacer(Modifier.width(8.dp))
+        Text("$count", color = theme.muted, fontSize = 13.sp)
+    }
+}
+
+/** Songs ordered by the day they were added to the phone, with Today / Yesterday / date headers. */
+@Composable
+private fun DatedCollection(list: List<AudioTrack>, ctx: LibCtx) {
+    if (list.isEmpty()) { EmptyHint("Nothing here yet", "Songs appear here by the day they were added to your phone."); return }
+    val sorted = remember(list) { list.sortedByDescending { it.dateAdded } }
+    val groups = remember(sorted) { sorted.groupBy { dateLabel(it.dateAdded) }.entries.toList() }
+    val indexOf = remember(sorted) { sorted.withIndex().associate { it.value.id to it.index } }
+    AnimatedContent(
+        targetState = ctx.grid,
+        transitionSpec = { (fadeIn(tween(300)) + scaleIn(initialScale = 0.95f, animationSpec = tween(300))) togetherWith fadeOut(tween(150)) },
+        label = "datedmode"
+    ) { grid ->
+        if (grid) {
+            LazyVerticalStaggeredGrid(
+                columns = StaggeredGridCells.Fixed(2), modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 190.dp),
+                verticalItemSpacing = 14.dp, horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item(span = StaggeredGridItemSpan.FullLine) { ActionRow(sorted, ctx) }
+                groups.forEach { (label, items) ->
+                    item(key = "h_$label", span = StaggeredGridItemSpan.FullLine) { DateHeader(label, items.size) }
+                    itemsIndexed(items, key = { _, t -> t.id }) { i, t ->
+                        TrackCard(Modifier.animateItem(), i, t, ctx) { ctx.onPlay(sorted, indexOf[t.id] ?: 0) }
+                    }
+                }
+            }
+        } else {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 190.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item { ActionRow(sorted, ctx) }
+                groups.forEach { (label, items) ->
+                    item(key = "h_$label") { DateHeader(label, items.size) }
+                    itemsIndexed(items, key = { _, t -> t.id }) { i, t ->
+                        TrackRow(Modifier.animateItem(), i, t, ctx) { ctx.onPlay(sorted, indexOf[t.id] ?: 0) }
+                    }
+                }
+            }
         }
     }
 }

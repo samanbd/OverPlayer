@@ -236,7 +236,7 @@ private fun AdvancedEq(values: List<Float>, onChange: (Int, Float) -> Unit) {
 // ------------------------------------------------------------------ Theme picker
 
 @Composable
-fun ThemeScreen(selectedId: String, grid: Boolean, onTheme: (String) -> Unit, onGrid: (Boolean) -> Unit) {
+fun ThemeScreen(selectedId: String, grid: Boolean, timeStyle: Int, onTheme: (String) -> Unit, onGrid: (Boolean) -> Unit, onTimeStyle: (Int) -> Unit) {
     val theme = LocalOpTheme.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 190.dp)) {
         PageTitle("Theme", "Pick a look. Colors, player layout and effects change together.")
@@ -245,6 +245,17 @@ fun ThemeScreen(selectedId: String, grid: Boolean, onTheme: (String) -> Unit, on
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     row.forEach { t -> ThemeCard(t, t.id == selectedId, { onTheme(t.id) }, Modifier.weight(1f)) }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+        Text("Song time on Now Playing", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, modifier = Modifier.padding(start = 20.dp, top = 24.dp, bottom = 4.dp))
+        Text("You can also tap the time on the player to switch.", color = theme.muted, fontSize = 12.sp, modifier = Modifier.padding(start = 20.dp, bottom = 8.dp))
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TimeStyleNames.forEachIndexed { i, name ->
+                val sel = i == timeStyle
+                val bgc by animateColorAsState(if (sel) theme.accent else theme.surface, tween(250), label = "timechip")
+                Box(Modifier.clip(CircleShape).background(bgc).clickable { onTimeStyle(i) }.padding(horizontal = 16.dp, vertical = 9.dp)) {
+                    Text(name, color = if (sel) Color.White else theme.muted, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
             }
         }
@@ -313,8 +324,8 @@ private fun ThemeCard(t: OpTheme, selected: Boolean, onClick: () -> Unit, modifi
 
 @Composable
 fun SettingsScreen(
-    carMode: Boolean, bluetoothOutput: Boolean, outputName: String, sleepMinutes: Int,
-    onCarMode: (Boolean) -> Unit, onSleep: (Int) -> Unit
+    carMode: Boolean, bluetoothOutput: Boolean, outputName: String, sleepMinutes: Int, skipSeconds: Int,
+    onCarMode: (Boolean) -> Unit, onSleep: (Int) -> Unit, onSkipSeconds: (Int) -> Unit
 ) {
     val theme = LocalOpTheme.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 190.dp)) {
@@ -347,6 +358,24 @@ fun SettingsScreen(
                         val bgc by animateColorAsState(if (sel) theme.accent else theme.surfaceHigh, tween(250), label = "sleep")
                         Box(Modifier.clip(CircleShape).background(bgc).clickable { onSleep(m) }.padding(horizontal = 16.dp, vertical = 9.dp)) {
                             Text(if (m == 0) "Off" else "${m}m", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(theme.surface).padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Replay, null, tint = theme.accent); Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text("Skip buttons", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text("Seconds to jump with the buttons beside the cover", color = theme.muted, fontSize = 12.sp)
+                    }
+                }
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(5, 10, 15, 30).forEach { sec ->
+                        val sel = skipSeconds == sec
+                        val bgc by animateColorAsState(if (sel) theme.accent else theme.surfaceHigh, tween(250), label = "skipchip")
+                        Box(Modifier.clip(CircleShape).background(bgc).clickable { onSkipSeconds(sec) }.padding(horizontal = 16.dp, vertical = 9.dp)) {
+                            Text("${sec}s", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         }
                     }
                 }
